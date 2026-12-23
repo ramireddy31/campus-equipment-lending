@@ -1,19 +1,20 @@
 package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileCreateRequest;
+import edu.sst.campusequipmentlending.dto.LendingDeskProfilePageResponse;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfilePatchRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileReplaceRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileResponse;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import edu.sst.campusequipmentlending.exception.DuplicateLendingDeskProfileEmailException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -31,16 +32,16 @@ public class LendingDeskProfileService {
         requireEmailAvailable(email, null);
 
         LendingDeskProfile profile = new LendingDeskProfile();
-        profile.setName(request.name().trim());
+        profile.setName(request.name());
         profile.setEmail(email);
-        profile.setEquipmentSummary(request.equipmentSummary().trim());
+        profile.setEquipmentSummary(request.equipmentSummary());
         profile.setSupportedCategories(TagRules.clean(request.supportedCategories()));
         return save(profile);
     }
 
     @Transactional(readOnly = true)
-    public List<LendingDeskProfileResponse> findAll() {
-        return toResponses(profileRepository.findAll(Sort.by("id")));
+    public LendingDeskProfilePageResponse findAll(int page, int size) {
+        return toPageResponse(profileRepository.findAll(Paging.byId(page, size)), page, size);
     }
 
     @Transactional(readOnly = true)
@@ -54,43 +55,44 @@ public class LendingDeskProfileService {
         String email = normalizeEmail(request.email());
         requireEmailAvailable(email, id);
 
-        profile.setName(request.name().trim());
+        profile.setName(request.name());
         profile.setEmail(email);
-        profile.setEquipmentSummary(request.equipmentSummary().trim());
+        profile.setEquipmentSummary(request.equipmentSummary());
         profile.setSupportedCategories(TagRules.clean(request.supportedCategories()));
         return save(profile);
     }
 
-    /** PATCH: a null field, whether omitted or sent as null, leaves the stored value unchanged. */
+    /** PATCH: a null value here means the field was omitted. An explicit null was already rejected. */
     public LendingDeskProfileResponse patch(Long id, LendingDeskProfilePatchRequest request) {
         LendingDeskProfile profile = getProfile(id);
 
-        if (request.email() != null) {
-            String email = normalizeEmail(request.email());
+        if (request.getEmail() != null) {
+            String email = normalizeEmail(request.getEmail());
             requireEmailAvailable(email, id);
             profile.setEmail(email);
         }
-        if (request.name() != null) {
-            profile.setName(request.name().trim());
+        if (request.getName() != null) {
+            profile.setName(request.getName());
         }
-        if (request.equipmentSummary() != null) {
-            profile.setEquipmentSummary(request.equipmentSummary().trim());
+        if (request.getEquipmentSummary() != null) {
+            profile.setEquipmentSummary(request.getEquipmentSummary());
         }
-        if (request.supportedCategories() != null) {
-            profile.setSupportedCategories(TagRules.clean(request.supportedCategories()));
+        if (request.getSupportedCategories() != null) {
+            profile.setSupportedCategories(TagRules.clean(request.getSupportedCategories()));
         }
         return save(profile);
     }
 
     @Transactional(readOnly = true)
-    public List<LendingDeskProfileResponse> searchByTag(String tag) {
-        return toResponses(profileRepository.findDistinctByTag(TagRules.requireSearchTag(tag)));
+    public LendingDeskProfilePageResponse searchByTag(String tag, int page, int size) {
+        Page<LendingDeskProfile> result = profileRepository.findDistinctByTag(
+                TagRules.requireSearchTag(tag), Paging.byId(page, size));
+        return toPageResponse(result, page, size);
     }
 
     private LendingDeskProfile getProfile(Long id) {
         return profileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Profile " + id + " was not found"));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException(id));
     }
 
     /** A profile may keep its own email, so its own ID is ignored during an update. */
@@ -98,7 +100,7 @@ public class LendingDeskProfileService {
         profileRepository.findByEmailIgnoreCase(email)
                 .filter(existing -> !existing.getId().equals(currentId))
                 .ifPresent(existing -> {
-                    throw emailConflict();
+                    throw new DuplicateLendingDeskProfileEmailException();
                 });
     }
 
@@ -110,20 +112,28 @@ public class LendingDeskProfileService {
         try {
             return toResponse(profileRepository.saveAndFlush(profile));
         } catch (DataIntegrityViolationException ex) {
-            throw emailConflict();
+            if (ex.getCause() instanceof ConstraintViolationException violation
+                    && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
+                throw new DuplicateLendingDeskProfileEmailException();
+            }
+            throw ex;
         }
-    }
-
-    private static ResponseStatusException emailConflict() {
-        return new ResponseStatusException(HttpStatus.CONFLICT, "A profile with this contact email already exists");
     }
 
     private static String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static List<LendingDeskProfileResponse> toResponses(List<LendingDeskProfile> profiles) {
-        return profiles.stream().map(LendingDeskProfileService::toResponse).toList();
+    /** Reports the page that was asked for, even when it is after the last one. */
+    private static LendingDeskProfilePageResponse toPageResponse(Page<LendingDeskProfile> result, int page, int size) {
+        return new LendingDeskProfilePageResponse(
+                result.map(LendingDeskProfileService::toResponse).getContent(),
+                page,
+                size,
+                result.getTotalElements(),
+                result.getTotalPages(),
+                Paging.isFirst(page, result),
+                Paging.isLast(page, result));
     }
 
     private static LendingDeskProfileResponse toResponse(LendingDeskProfile profile) {

@@ -1,7 +1,6 @@
 package edu.sst.campusequipmentlending.service;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import edu.sst.campusequipmentlending.exception.InvalidRequestException;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -14,15 +13,16 @@ import java.util.Set;
 /** Tag handling shared by both services. */
 final class TagRules {
 
+    private static final int MAX_LENGTH = 40;
+
     private TagRules() {
     }
 
-    /** Trims tags and keeps the first spelling when two differ only by letter case. */
+    /** Keeps the first spelling when two differ only by letter case. */
     static Set<String> clean(List<String> tags) {
         Map<String, String> byLowerCase = new LinkedHashMap<>();
         for (String tag : tags) {
-            String trimmed = tag.trim();
-            byLowerCase.putIfAbsent(trimmed.toLowerCase(Locale.ROOT), trimmed);
+            byLowerCase.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
         }
         return new LinkedHashSet<>(byLowerCase.values());
     }
@@ -33,9 +33,10 @@ final class TagRules {
     }
 
     static String requireSearchTag(String tag) {
-        if (tag == null || tag.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tag must not be blank");
+        String trimmed = tag == null ? "" : tag.strip();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_LENGTH) {
+            throw new InvalidRequestException("tag must have 1 to " + MAX_LENGTH + " characters");
         }
-        return tag.trim();
+        return trimmed;
     }
 }

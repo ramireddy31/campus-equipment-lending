@@ -1,11 +1,17 @@
 package edu.sst.campusequipmentlending.controller;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.service.EquipmentItemService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -17,8 +23,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/listings")
@@ -37,35 +41,43 @@ public class EquipmentItemController {
     }
 
     @GetMapping
-    public List<EquipmentItemResponse> findAll() {
-        return itemService.findAll();
+    public EquipmentItemPageResponse findAll(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return itemService.findAll(page, size);
     }
 
     @GetMapping("/{id}")
-    public EquipmentItemResponse findById(@PathVariable Long id) {
+    public EquipmentItemResponse findById(@PathVariable @Positive Long id) {
         return itemService.findById(id);
     }
 
     @PutMapping("/{id}")
-    public EquipmentItemResponse replace(@PathVariable Long id,
+    public EquipmentItemResponse replace(@PathVariable @Positive Long id,
             @Valid @RequestBody EquipmentItemReplaceRequest request) {
         return itemService.replace(id, request);
     }
 
     @PatchMapping("/{id}")
-    public EquipmentItemResponse patch(@PathVariable Long id,
+    public EquipmentItemResponse patch(@PathVariable @Positive Long id,
             @Valid @RequestBody EquipmentItemPatchRequest request) {
         return itemService.patch(id, request);
     }
 
     /** Example: GET /api/listings/search?tag=camera */
     @GetMapping("/search")
-    public List<EquipmentItemResponse> searchByTag(@RequestParam String tag) {
-        return itemService.searchByTag(tag);
+    public EquipmentItemPageResponse searchByTag(
+            @RequestParam @NotBlank @Size(max = 40) String tag,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return itemService.searchByTag(tag, page, size);
     }
 
     @GetMapping("/by-owner/{ownerId}")
-    public List<EquipmentItemResponse> findByOwnerId(@PathVariable Long ownerId) {
-        return itemService.findByOwnerId(ownerId);
+    public EquipmentItemPageResponse findByOwnerId(
+            @PathVariable @Positive Long ownerId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return itemService.findByOwnerId(ownerId, page, size);
     }
 }

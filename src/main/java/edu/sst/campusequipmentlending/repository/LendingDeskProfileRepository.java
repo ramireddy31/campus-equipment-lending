@@ -1,23 +1,28 @@
 package edu.sst.campusequipmentlending.repository;
 
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
 import java.util.Optional;
 
 public interface LendingDeskProfileRepository extends JpaRepository<LendingDeskProfile, Long> {
 
     Optional<LendingDeskProfile> findByEmailIgnoreCase(String email);
 
-    /** Matches a complete tag in any letter case and returns each profile once. */
-    @Query("""
+    /** Matches a complete tag in any letter case and counts each profile once. */
+    @Query(value = """
             SELECT DISTINCT p FROM LendingDeskProfile p
             JOIN p.supportedCategories t
             WHERE LOWER(t) = LOWER(:tag)
-            ORDER BY p.id
+            """,
+            countQuery = """
+            SELECT COUNT(DISTINCT p) FROM LendingDeskProfile p
+            JOIN p.supportedCategories t
+            WHERE LOWER(t) = LOWER(:tag)
             """)
-    List<LendingDeskProfile> findDistinctByTag(@Param("tag") String tag);
+    Page<LendingDeskProfile> findDistinctByTag(@Param("tag") String tag, Pageable pageable);
 }

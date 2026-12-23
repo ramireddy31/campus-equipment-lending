@@ -1,20 +1,19 @@
 package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.entity.EquipmentItem;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import edu.sst.campusequipmentlending.exception.EquipmentItemNotFoundException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.EquipmentItemRepository;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.util.List;
 
 @Service
 @Transactional
@@ -32,15 +31,15 @@ public class EquipmentItemService {
     public EquipmentItemResponse create(EquipmentItemCreateRequest request) {
         EquipmentItem item = new EquipmentItem();
         item.setOwner(getOwner(request.ownerId()));
-        item.setAssetName(request.assetName().trim());
-        item.setDescription(request.description().trim());
+        item.setAssetName(request.assetName());
+        item.setDescription(request.description());
         item.setEquipmentCategories(TagRules.clean(request.equipmentCategories()));
         return toResponse(itemRepository.save(item));
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findAll() {
-        return toResponses(itemRepository.findAll(Sort.by("id")));
+    public EquipmentItemPageResponse findAll(int page, int size) {
+        return toPageResponse(itemRepository.findAll(Paging.byId(page, size)), page, size);
     }
 
     @Transactional(readOnly = true)
@@ -52,57 +51,65 @@ public class EquipmentItemService {
     public EquipmentItemResponse replace(Long id, EquipmentItemReplaceRequest request) {
         EquipmentItem item = getItem(id);
         item.setOwner(getOwner(request.ownerId()));
-        item.setAssetName(request.assetName().trim());
-        item.setDescription(request.description().trim());
+        item.setAssetName(request.assetName());
+        item.setDescription(request.description());
         item.setEquipmentCategories(TagRules.clean(request.equipmentCategories()));
         return toResponse(itemRepository.save(item));
     }
 
-    /** PATCH: a null field, whether omitted or sent as null, leaves the stored value unchanged. */
+    /** PATCH: a null value here means the field was omitted. An explicit null was already rejected. */
     public EquipmentItemResponse patch(Long id, EquipmentItemPatchRequest request) {
         EquipmentItem item = getItem(id);
 
-        if (request.ownerId() != null) {
-            item.setOwner(getOwner(request.ownerId()));
+        if (request.getOwnerId() != null) {
+            item.setOwner(getOwner(request.getOwnerId()));
         }
-        if (request.assetName() != null) {
-            item.setAssetName(request.assetName().trim());
+        if (request.getAssetName() != null) {
+            item.setAssetName(request.getAssetName());
         }
-        if (request.description() != null) {
-            item.setDescription(request.description().trim());
+        if (request.getDescription() != null) {
+            item.setDescription(request.getDescription());
         }
-        if (request.equipmentCategories() != null) {
-            item.setEquipmentCategories(TagRules.clean(request.equipmentCategories()));
+        if (request.getEquipmentCategories() != null) {
+            item.setEquipmentCategories(TagRules.clean(request.getEquipmentCategories()));
         }
         return toResponse(itemRepository.save(item));
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> searchByTag(String tag) {
-        return toResponses(itemRepository.findDistinctByTag(TagRules.requireSearchTag(tag)));
+    public EquipmentItemPageResponse searchByTag(String tag, int page, int size) {
+        Page<EquipmentItem> result = itemRepository.findDistinctByTag(
+                TagRules.requireSearchTag(tag), Paging.byId(page, size));
+        return toPageResponse(result, page, size);
     }
 
-    /** An unknown owner is a 404. An existing owner without listings is an empty list. */
+    /** An unknown owner is a 404. An existing owner without listings is an empty page. */
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findByOwnerId(Long ownerId) {
+    public EquipmentItemPageResponse findByOwnerId(Long ownerId, int page, int size) {
         getOwner(ownerId);
-        return toResponses(itemRepository.findByOwner_Id(ownerId));
+        return toPageResponse(itemRepository.findByOwner_Id(ownerId, Paging.byId(page, size)), page, size);
     }
 
     private EquipmentItem getItem(Long id) {
         return itemRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Listing " + id + " was not found"));
+                .orElseThrow(() -> new EquipmentItemNotFoundException(id));
     }
 
     private LendingDeskProfile getOwner(Long ownerId) {
         return profileRepository.findById(ownerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Owner profile " + ownerId + " was not found"));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException(ownerId));
     }
 
-    private static List<EquipmentItemResponse> toResponses(List<EquipmentItem> items) {
-        return items.stream().map(EquipmentItemService::toResponse).toList();
+    /** Reports the page that was asked for, even when it is after the last one. */
+    private static EquipmentItemPageResponse toPageResponse(Page<EquipmentItem> result, int page, int size) {
+        return new EquipmentItemPageResponse(
+                result.map(EquipmentItemService::toResponse).getContent(),
+                page,
+                size,
+                result.getTotalElements(),
+                result.getTotalPages(),
+                Paging.isFirst(page, result),
+                Paging.isLast(page, result));
     }
 
     private static EquipmentItemResponse toResponse(EquipmentItem item) {
